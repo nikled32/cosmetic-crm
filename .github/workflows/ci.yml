@@ -1,0 +1,35 @@
+name: CI
+on: [push, pull_request]
+
+jobs:
+  projects-test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: proj
+          POSTGRES_PASSWORD: proj
+          POSTGRES_DB: proj
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 3s --health-retries 10
+    defaults:
+      run:
+        working-directory: services/projects
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements.txt
+      - run: pytest -v
+        env:
+          DATABASE_URL: postgresql://proj:proj@localhost:5432/proj
+
+  build-images:
+    runs-on: ubuntu-latest
+    needs: projects-test
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t projects:${{ github.sha }} services/projects
+      - run: docker build -t frontend:${{ github.sha }} frontend

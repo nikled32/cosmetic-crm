@@ -1,0 +1,47 @@
+services:
+  projects_db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: proj
+      POSTGRES_PASSWORD: proj
+      POSTGRES_DB: proj
+    volumes:
+      - projects_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U proj -d proj"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  projects:
+    build: ./services/projects
+    environment:
+      DATABASE_URL: postgresql://proj:proj@projects_db:5432/proj
+    depends_on:
+      projects_db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health').status==200 else 1)\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  gateway:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "80:80"
+    depends_on:
+      projects:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - gateway
+
+volumes:
+  projects_pg: {}
