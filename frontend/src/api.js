@@ -1,4 +1,7 @@
-const BASE = '/api/projects'
+// Базовые URL. Обрати внимание: здесь уже есть /ingredients и /calc
+const BASE_PROJECTS = '/api/projects'
+const BASE_INGREDIENTS = '/api/ingredients'
+const BASE_CALC = '/api/calc'
 
 async function req(url, opts) {
   const r = await fetch(url, opts)
@@ -9,20 +12,29 @@ async function req(url, opts) {
   return r.status === 204 ? null : r.json()
 }
 
-export const listProjects = () => req(`${BASE}/projects`)
-
+// === ПРОЕКТЫ ===
+export const listProjects = () => req(`${BASE_PROJECTS}`)
 export const createProject = (data) =>
-  req(`${BASE}/projects`, {
+  req(`${BASE_PROJECTS}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
+export const getProject = (id) => req(`${BASE_PROJECTS}/${id}`)
+export const createProduct = (projectId, data) =>
+  req(`${BASE_PROJECTS}/${projectId}/products`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
+
+// === ИНГРЕДИЕНТЫ ===
+// ВАЖНО: никаких /ingredients в конце! BASE_INGREDIENTS уже содержит его.
+export const listIngredients = () => req(`${BASE_INGREDIENTS}`)
+export const createIngredient = (data) =>
+  req(`${BASE_INGREDIENTS}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data)
   })
 
-export const getProject = (id) => req(`${BASE}/projects/${id}`)
-
-export const createProduct = (projectId, data) =>
-  req(`${BASE}/projects/${projectId}/products`, {
+// === КАЛЬКУЛЯТОР ===
+// ВАЖНО: никаких /calculate в базовом URL, добавляем только к конкретному вызову
+export const calculateCost = (lines) =>
+  req(`${BASE_CALC}/calculate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data)
+    body: JSON.stringify({ lines })
   })

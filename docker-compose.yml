@@ -1,4 +1,7 @@
 services:
+  # ==========================================
+  # БАЗЫ ДАННЫХ
+  # ==========================================
   projects_db:
     image: postgres:16-alpine
     environment:
@@ -8,11 +11,30 @@ services:
     volumes:
       - projects_pg:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U proj -d proj"]
-      interval: 3s
-      timeout: 3s
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U proj -d proj"]
+      interval: 5s
+      timeout: 5s
       retries: 10
+      start_period: 30s
 
+  ingredients_db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ing
+      POSTGRES_PASSWORD: ing
+      POSTGRES_DB: ing
+    volumes:
+      - ingredients_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ing -d ing"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # ==========================================
+  # БЭКЕНД-СЕРВИСЫ
+  # ==========================================
   projects:
     build: ./services/projects
     environment:
@@ -21,11 +43,44 @@ services:
       projects_db:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health').status==200 else 1)\""]
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/api/health')"]
       interval: 5s
       timeout: 3s
       retries: 10
+      start_period: 10s
 
+  ingredients:
+    build: ./services/ingredients
+    environment:
+      DATABASE_URL: postgresql://ing:ing@ingredients_db:5432/ing
+    depends_on:
+      ingredients_db:
+        condition: service_healthy
+    healthcheck:
+      # ИСПРАВЛЕНО: добавлен /api перед /health
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/api/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+  calc:
+    build: ./services/calc
+    environment:
+      INGREDIENTS_URL: http://ingredients:8000
+    depends_on:
+      ingredients:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/api/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+  # ==========================================
+  # ИНФРАСТРУКТУРА
+  # ==========================================
   gateway:
     image: nginx:1.27-alpine
     volumes:
@@ -35,6 +90,10 @@ services:
     depends_on:
       projects:
         condition: service_healthy
+      ingredients:
+        condition: service_healthy
+      calc:
+        condition: service_healthy
 
   frontend:
     build: ./frontend
@@ -43,5 +102,9 @@ services:
     depends_on:
       - gateway
 
+# ==========================================
+# ХРАНИЛИЩА ДАННЫХ
+# ==========================================
 volumes:
   projects_pg: {}
+  ingredients_pg: {}
