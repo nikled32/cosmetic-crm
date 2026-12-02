@@ -1,5 +1,5 @@
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ProductCreate(BaseModel):
@@ -34,4 +34,4 @@ class ProjectOut(BaseModel):
 
 
 class ProjectDetail(ProjectOut):
-    products: list[ProductOut] = []
+    products: list[ProductOut] = Field(default_factory=list)

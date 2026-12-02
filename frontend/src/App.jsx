@@ -23,6 +23,7 @@ export default function App() {
           <Route path="/projects/:id" element={<ProjectCard />} />
           <Route path="/ingredients" element={<IngredientsPage />} />
           <Route path="/calc" element={<CalcPage />} />
+          <Route path="*" element={<div><h1>Страница не найдена</h1><p>Проверьте адрес или вернитесь к проектам.</p><Link to="/">На главную</Link></div>} />
         </Routes>
       </main>
     </div>

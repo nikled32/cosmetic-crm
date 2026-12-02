@@ -1,31 +1,35 @@
-from fastapi import FastAPI, Depends, APIRouter
+import os
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Depends
 from sqlalchemy.orm import Session
 from . import models, schemas, crud
-from .database import engine, get_db
+from .database import Base, engine, get_db
 
-models.Base.metadata.create_all(bind=engine)
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    if os.getenv("AUTO_CREATE_TABLES", "false").lower() == "true":
+        Base.metadata.create_all(bind=engine)
+    yield
 
-app = FastAPI(title="Ingredients Service")
-router = APIRouter(prefix="/api")  # <-- Добавили префикс
 
-@router.get("/health")
-def health():
-    return {"status": "ok"}
+app = FastAPI(title="Ingredients Service", lifespan=lifespan)
 
-@router.get("/ingredients", response_model=list[schemas.IngredientOut])
+@app.get("/health")
+def health(): return {"status": "ok"}
+
+# Nginx пришлет сюда GET / (потому что срежет /api/ingredients)
+@app.get("/", response_model=list[schemas.IngredientOut])
 def list_ingredients(db: Session = Depends(get_db)):
     return crud.get_ingredients(db)
 
-@router.post("/ingredients", response_model=schemas.IngredientOut, status_code=201)
+# Nginx пришлет сюда POST /
+@app.post("/", response_model=schemas.IngredientOut, status_code=201)
 def create_ingredient(data: schemas.IngredientCreate, db: Session = Depends(get_db)):
     return crud.create_ingredient(db, data)
 
-# Эндпоинт для калькулятора (вызывается из другого микросервиса)
-@router.post("/by-ids", response_model=list[schemas.IngredientOut])
+# Этот эндпоинт вызывается изнутри Docker (calc -> ingredients)
+@app.post("/by-ids", response_model=list[schemas.IngredientOut])
 def get_by_ids(ids: list[int], db: Session = Depends(get_db)):
-    if not ids:
-        return []
+    if not ids: return []
     return crud.get_ingredients_by_ids(db, ids)
-
-# Подключаем роутер к приложению
-app.include_router(router)

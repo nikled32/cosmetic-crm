@@ -2,6 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 import os
 
 from app.main import app
@@ -9,13 +10,14 @@ from app.database import get_db, Base
 
 # Берем URL из переменной окружения (в CI мы ее передаем)
 # Если переменной нет, используем локальную для тестов (in-memory SQLite - быстро и изолированно)
-SQLALCHEMY_DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./test.db")
+SQLALCHEMY_DATABASE_URL = "sqlite://"
 
 # Если используем SQLite для тестов (чтобы не зависеть от Postgres локально)
 # connect_args={"check_same_thread": False} нужен только для SQLite
 engine = create_engine(
     SQLALCHEMY_DATABASE_URL,
-    connect_args={"check_same_thread": False} if "sqlite" in SQLALCHEMY_DATABASE_URL else {}
+    connect_args={"check_same_thread": False},
+    poolclass=StaticPool
 )
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
@@ -64,7 +66,7 @@ def test_health(client):
 def test_create_project(client):
     # Отправляем запрос на создание
     response = client.post(
-        "/projects",
+        "/",  # <-- ИЗМЕНИТЬ: было "/projects", стало "/"
         json={"name": "Test Project", "code": "TEST-001"}
     )
     assert response.status_code == 201
@@ -76,11 +78,31 @@ def test_create_project(client):
 
 def test_list_projects(client):
     # Создаем проект
-    client.post("/projects", json={"name": "Test Project", "code": "TEST-002"})
+    client.post("/", json={"name": "Test Project", "code": "TEST-002"}) # <-- ИЗМЕНИТЬ: было "/projects", стало "/"
 
     # Запрашиваем список
-    response = client.get("/projects")
+    response = client.get("/") # <-- ИЗМЕНИТЬ: было "/projects", стало "/"
     assert response.status_code == 200
     data = response.json()
     assert len(data) > 0
     assert data[0]["name"] == "Test Project"
+
+def test_get_missing_project_returns_404(client):
+    response = client.get("/999999")
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Project not found"
+
+
+def test_project_detail_includes_products(client):
+    created = client.post("/", json={"name": "Cream", "code": "CRM-001"})
+    project_id = created.json()["id"]
+
+    product = client.post(
+        f"/{project_id}/products",
+        json={"name": "Day cream", "category": "cream"},
+    )
+    assert product.status_code == 201
+
+    response = client.get(f"/{project_id}")
+    assert response.status_code == 200
+    assert [item["name"] for item in response.json()["products"]] == ["Day cream"]

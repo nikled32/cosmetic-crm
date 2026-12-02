@@ -39,11 +39,12 @@ services:
     build: ./services/projects
     environment:
       DATABASE_URL: postgresql://proj:proj@projects_db:5432/proj
+      AUTO_CREATE_TABLES: "true"
     depends_on:
       projects_db:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/api/health')"]
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -53,16 +54,15 @@ services:
     build: ./services/ingredients
     environment:
       DATABASE_URL: postgresql://ing:ing@ingredients_db:5432/ing
+      AUTO_CREATE_TABLES: "true"
     depends_on:
       ingredients_db:
         condition: service_healthy
     healthcheck:
-      # ИСПРАВЛЕНО: добавлен /api перед /health
-      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/api/health')"]
+      test: [ "CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')" ]
       interval: 5s
       timeout: 3s
       retries: 10
-      start_period: 10s
 
   calc:
     build: ./services/calc
@@ -72,12 +72,10 @@ services:
       ingredients:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/api/health')"]
+      test: [ "CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')" ]
       interval: 5s
       timeout: 3s
       retries: 10
-      start_period: 10s
-
   # ==========================================
   # ИНФРАСТРУКТУРА
   # ==========================================
