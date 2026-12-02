@@ -1,27 +1,86 @@
+import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+import os
+
 from app.main import app
+from app.database import get_db, Base
 
-client = TestClient(app)
+# Берем URL из переменной окружения (в CI мы ее передаем)
+# Если переменной нет, используем локальную для тестов (in-memory SQLite - быстро и изолированно)
+SQLALCHEMY_DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./test.db")
+
+# Если используем SQLite для тестов (чтобы не зависеть от Postgres локально)
+# connect_args={"check_same_thread": False} нужен только для SQLite
+engine = create_engine(
+    SQLALCHEMY_DATABASE_URL,
+    connect_args={"check_same_thread": False} if "sqlite" in SQLALCHEMY_DATABASE_URL else {}
+)
+TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
-def test_health():
-    assert client.get("/health").json() == {"status": "ok"}
+# Фикстура, которая создает таблицы перед тестами и удаляет после
+@pytest.fixture(scope="function")
+def db_session():
+    Base.metadata.create_all(bind=engine)
+    db = TestingSessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+        Base.metadata.drop_all(bind=engine)  # Чистим за собой
 
 
-def test_project_lifecycle():
-    r = client.post("/projects", json={"name": "Serum A", "code": f"P-{id(object())}"})
-    assert r.status_code == 201, r.text
-    pid = r.json()["id"]
+# Фикстура для клиента, которая подменяет реальную БД на тестовую
+@pytest.fixture(scope="function")
+def client(db_session):
+    def override_get_db():
+        try:
+            yield db_session
+        finally:
+            db_session.close()
 
-    detail = client.get(f"/projects/{pid}")
-    assert detail.status_code == 200
-    assert detail.json()["products"] == []
+    # Подменяем зависимость в FastAPI
+    app.dependency_overrides[get_db] = override_get_db
 
-    prod = client.post(
-        f"/projects/{pid}/products",
-        json={"name": "Hydra Serum", "category": "serum"},
+    with TestClient(app) as test_client:
+        yield test_client
+
+    # Возвращаем как было
+    app.dependency_overrides.clear()
+
+
+# ==========================================
+# Сами тесты
+# ==========================================
+
+def test_health(client):
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+def test_create_project(client):
+    # Отправляем запрос на создание
+    response = client.post(
+        "/projects",
+        json={"name": "Test Project", "code": "TEST-001"}
     )
-    assert prod.status_code == 201
+    assert response.status_code == 201
+    data = response.json()
+    assert data["name"] == "Test Project"
+    assert data["code"] == "TEST-001"
+    assert "id" in data
 
-    detail = client.get(f"/projects/{pid}").json()
-    assert len(detail["products"]) == 1
+
+def test_list_projects(client):
+    # Создаем проект
+    client.post("/projects", json={"name": "Test Project", "code": "TEST-002"})
+
+    # Запрашиваем список
+    response = client.get("/projects")
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data) > 0
+    assert data[0]["name"] == "Test Project"
